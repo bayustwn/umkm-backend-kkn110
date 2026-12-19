@@ -1,28 +1,37 @@
-import { Context } from 'hono';
+import type { Context } from 'hono';
 import prisma from '../prisma/prisma';
-import { compareSync, hashSync } from 'bcrypt-ts';
+import { compare, hash } from 'bcrypt-ts';
 import { sign } from 'hono/jwt';
 import { AppError } from '../middleware/errorHandler';
 import { loginSchema, updateUserSchema } from '../schemas';
+import { env } from '../utils/env';
 
 export const login = async (c: Context) => {
   const body = await c.req.json();
   const { username, password } = await loginSchema.parseAsync(body);
 
-  const user = await prisma.user.findFirst({ where: { username } });
+  const user = await prisma.user.findUnique({ where: { username } });
 
-  if (!user || !compareSync(password, user.password)) {
-    throw new AppError(404, 'Username atau password salah!');
+  if (!user || !(await compare(password, user.password))) {
+    throw new AppError(401, 'Username atau password salah!');
   }
 
-  const payload = { id: user.id };
-  const token = await sign(payload, `${Bun.env.SECRET_KEY}`, 'HS256');
+  const nowInSeconds = Math.floor(Date.now() / 1000);
+  const payload = {
+    id: user.id,
+    role: 'admin',
+    iat: nowInSeconds,
+    exp: nowInSeconds + env.JWT_EXPIRES_IN_SECONDS,
+  };
+  const token = await sign(payload, env.SECRET_KEY, 'HS256');
 
   return c.json({ token, message: 'Berhasil login' }, 200);
 };
 
 export const getUserInfo = async (c: Context) => {
+  // Data kontak publik yang ditampilkan di footer; urutkan agar deterministik.
   const user = await prisma.user.findFirst({
+    orderBy: { created_at: 'asc' },
     select: { telp: true, email: true, instagram: true },
   });
 
@@ -43,17 +52,20 @@ export const updateUser = async (c: Context) => {
     await updateUserSchema.parseAsync(body);
   const currentUser = c.get('user');
 
-  if (newPassword && currentPassword) {
-    if (!compareSync(currentPassword, currentUser.password)) {
+  if (newPassword) {
+    if (!currentPassword) {
+      throw new AppError(400, 'Password saat ini wajib diisi untuk mengubah password!');
+    }
+    if (!(await compare(currentPassword, currentUser.password))) {
       throw new AppError(400, 'Password saat ini salah!');
     }
   }
 
-  const updateData: Record<string, string> = {};
+  const updateData: Record<string, string | null> = {};
   if (telp !== undefined) updateData.telp = telp;
   if (email !== undefined) updateData.email = email;
   if (instagram !== undefined) updateData.instagram = instagram;
-  if (newPassword) updateData.password = hashSync(newPassword, 10);
+  if (newPassword) updateData.password = await hash(newPassword, 10);
 
   const updatedUser = await prisma.user.update({
     where: { id: currentUser.id },
