@@ -37,6 +37,18 @@ Backend API untuk website UMKM Manukan Wetan. Dibangun dengan [Bun](https://bun.
 - `bun run typecheck` — cek TypeScript
 - `bun run lint` — jalankan ESLint
 
+## Seed Data
+
+Script seed bersifat idempoten: memperbarui 12 UMKM dan seluruh produknya berdasarkan ID yang sudah ada
+(nama, deskripsi, dan gambar) tanpa mengubah data lain. Produk dan UMKM yang belum ada akan dibuat.
+
+```bash
+bun run seed:check # validasi data seed tanpa koneksi database
+bun run seed       # jalankan seed ke database (butuh DATABASE_URL di .env)
+```
+
+Foto UMKM dan produk memakai URL CDN Pexels, sehingga tidak memerlukan upload ke Supabase Storage.
+
 ## Catatan Deploy
 
 - Server membaca IP koneksi langsung dari Bun untuk rate limiting. Jika berjalan di balik reverse proxy, set `TRUST_PROXY=true` agar header `X-Forwarded-For` dipakai.

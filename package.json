@@ -7,6 +7,8 @@
     "build": "prisma generate",
     "prisma:generate": "prisma generate",
     "postinstall": "prisma generate",
+    "seed": "bun run prisma/seed.ts",
+    "seed:check": "SEED_DRY_RUN=1 bun run prisma/seed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
