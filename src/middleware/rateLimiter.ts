@@ -18,22 +18,26 @@ interface BunServerLike {
 }
 
 function getClientIp(c: Context): string {
+  if (env.TRUST_PROXY) {
+    const cfIp = c.req.header('cf-connecting-ip')?.trim();
+    if (cfIp) return cfIp;
+
+    const forwarded = c.req.header('x-forwarded-for');
+    if (forwarded) {
+      const first = forwarded.split(',')[0]?.trim();
+      if (first) return first;
+    }
+
+    const realIp = c.req.header('x-real-ip')?.trim();
+    if (realIp) return realIp;
+  }
+
   try {
     const server = c.env as BunServerLike | undefined;
     const info = server?.requestIP?.(c.req.raw);
     if (info?.address) return info.address;
   } catch {
     // Bun server info tidak tersedia
-  }
-
-  if (env.TRUST_PROXY) {
-    const forwarded = c.req.header('x-forwarded-for');
-    if (forwarded) {
-      const first = forwarded.split(',')[0]?.trim();
-      if (first) return first;
-    }
-    const realIp = c.req.header('x-real-ip')?.trim();
-    if (realIp) return realIp;
   }
 
   return 'unknown';
