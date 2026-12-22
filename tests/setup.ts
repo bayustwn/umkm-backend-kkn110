@@ -1,5 +1,5 @@
 const TEST_ENV: Record<string, string> = {
-  DATABASE_URL: 'mysql://user:password@localhost:3306/umkm_test',
+  DATABASE_URL: 'postgresql://user:password@localhost:5432/umkm_test',
   SECRET_KEY: 'test-secret-key-that-is-at-least-32-characters',
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',

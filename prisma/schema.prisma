@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -14,7 +14,7 @@ enum UmkmStatus {
 }
 
 model News {
-  id         String   @id @db.Char(36)
+  id         String   @id
   title      String   @db.VarChar(255)
   content    String   @db.Text
   image      String?  @db.VarChar(500)
@@ -60,7 +60,7 @@ model Product {
   created_at  DateTime @default(now()) @db.Timestamp(0)
   updated_at  DateTime @default(now()) @updatedAt @db.Timestamp(0)
 
-  @@index([umkmId], map: "Product_umkmId_fkey")
+  @@index([umkmId])
   @@map("product")
 }
 
@@ -80,7 +80,7 @@ model Umkm {
   created_at  DateTime   @default(now()) @db.Timestamp(0)
   updated_at  DateTime   @default(now()) @updatedAt @db.Timestamp(0)
 
-  @@index([categoryId], map: "Umkm_categoryId_fkey")
+  @@index([categoryId])
   @@index([status, name])
   @@map("umkm")
 }

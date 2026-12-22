@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadEnv } from '../src/utils/env';
 
 const baseEnv = {
-  DATABASE_URL: 'mysql://user:password@localhost:3306/umkm',
+  DATABASE_URL: 'postgresql://user:password@localhost:5432/umkm',
   SECRET_KEY: 's'.repeat(32),
   SUPABASE_URL: 'https://abc.supabase.co/',
   SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',

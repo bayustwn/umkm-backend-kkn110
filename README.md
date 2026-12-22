@@ -1,11 +1,11 @@
 # UMKM Manukan Wetan — Backend
 
-Backend API untuk website UMKM Manukan Wetan. Dibangun dengan [Bun](https://bun.sh), [Hono](https://hono.dev), Prisma (MySQL), dan Supabase Storage.
+Backend API untuk website UMKM Manukan Wetan. Dibangun dengan [Bun](https://bun.sh), [Hono](https://hono.dev), Prisma (PostgreSQL), dan Supabase Storage.
 
 ## Prasyarat
 
 - Bun >= 1.3
-- Database MySQL/MariaDB
+- Database PostgreSQL 16+
 - Project Supabase (bucket public untuk gambar)
 
 ## Setup
@@ -28,17 +28,13 @@ Backend API untuk website UMKM Manukan Wetan. Dibangun dengan [Bun](https://bun.
 
    `postinstall` akan menjalankan `prisma generate`.
 
-3. Siapkan database:
-   - **Database baru**: jalankan seluruh migrasi.
-     ```bash
-     bun run db:deploy
-     ```
-   - **Database lama** (tabel sudah dibuat sebelum folder `prisma/migrations` ada): backup database terlebih dahulu, pastikan tidak ada nama kategori duplikat (termasuk yang hanya berbeda huruf besar/kecil), lalu tandai migrasi awal sebagai sudah diterapkan dan jalankan migrasi hardening.
-     ```bash
-     bunx prisma migrate resolve --applied 20261221000000_init
-     bun run db:deploy
-     ```
-     `bun run db:status` dapat dipakai untuk memeriksa status migrasi.
+3. Siapkan database PostgreSQL, lalu jalankan migrasi:
+
+   ```bash
+   bun run db:deploy
+   ```
+
+   `bun run db:status` dapat dipakai untuk memeriksa status migrasi.
 
 4. Jalankan:
    ```bash
@@ -62,10 +58,9 @@ Backend API untuk website UMKM Manukan Wetan. Dibangun dengan [Bun](https://bun.
 
 ## Migrasi Database
 
-Migrasi tersimpan di `prisma/migrations` dan dijalankan berurutan:
+Migrasi tersimpan di `prisma/migrations` (PostgreSQL) dan dijalankan berurutan:
 
-- `20261221000000_init` — skema awal (`news`, `category`, `user`, `product`, `umkm`).
-- `20261221000100_harden_schema` — kolom `status` menjadi enum `pending`/`active` (backfill data lama), kolom waktu pada `category`/`product`/`umkm`, `image` diperlebar ke `VARCHAR(500)`, index `news.created_at` dan `umkm(status, name)`, unique `category.name`, serta foreign key `product.umkmId` dengan `ON DELETE CASCADE`.
+- `20261222000000_init_postgresql` — skema awal PostgreSQL: enum `UmkmStatus` (`pending`/`active`), tabel `news`, `category`, `user`, `umkm`, `product`, index, unique constraint, dan foreign key dengan `ON DELETE CASCADE`/`RESTRICT`.
 
 Setelah mengubah `prisma/schema.prisma`, buat migrasi baru dengan `bun run db:migrate` dan commit file migrasinya.
 
@@ -92,3 +87,14 @@ Foto UMKM dan produk memakai URL CDN Pexels, sehingga tidak memerlukan upload ke
 - `SECRET_KEY` wajib diisi, minimal 32 karakter, dan bersifat rahasia; token admin JWT berlaku selama `JWT_EXPIRES_IN_SECONDS` (default 7 hari).
 - Rate limiter mengirim header `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, dan `Retry-After` saat kena limit.
 - Jalankan `bun run db:deploy` saat deploy sebelum menjalankan server.
+
+## Docker
+
+`Dockerfile` tersedia untuk deployment produksi. Container akan menjalankan `bun run db:deploy` sebelum server start, lalu listen di port `3001`.
+
+```bash
+docker build -t umkm-api .
+docker run -d --name umkm-api --env-file .env -p 127.0.0.1:3001:3001 --network shared-db umkm-api
+```
+
+Di produksi, container bergabung ke external Docker network `shared-db` dan terhubung ke container PostgreSQL bersama `shared-postgres` (database `umkm`, role `umkm`); `DATABASE_URL` di `.env` diarahkan ke `@shared-postgres:5432/umkm?schema=public`.
