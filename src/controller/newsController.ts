@@ -1,10 +1,12 @@
 import type { Context } from 'hono';
 import prisma from '../prisma/prisma';
 import { uploadToStorage, deleteFromStorage } from '../utils/storage';
+import { updateWithReplacedImage } from '../utils/image';
 import { AppError } from '../middleware/errorHandler';
 import { newsSchema } from '../schemas';
 import { getImageFile } from '../utils/form';
 import { sample } from '../utils/sample';
+import type { AppEnv } from '../types';
 
 const newsPreviewSelect = {
   id: true,
@@ -14,7 +16,7 @@ const newsPreviewSelect = {
   created_at: true,
 } as const;
 
-export const uploadNews = async (c: Context) => {
+export const uploadNews = async (c: Context<AppEnv>) => {
   const body = await c.req.parseBody();
   const parsed = await newsSchema.parseAsync({
     title: body['title'],
@@ -38,14 +40,14 @@ export const uploadNews = async (c: Context) => {
       select: newsPreviewSelect,
     });
 
-    return c.json({ message: 'Berita berhasil diupload', data: news }, 200);
+    return c.json({ message: 'Berita berhasil diupload', data: news }, 201);
   } catch (error) {
     await deleteFromStorage(imageUrl);
     throw error;
   }
 };
 
-export const getOtherNews = async (c: Context) => {
+export const getOtherNews = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
 
   const candidates = await prisma.news.findMany({
@@ -55,13 +57,10 @@ export const getOtherNews = async (c: Context) => {
     take: 20,
   });
 
-  return c.json(
-    { message: 'Berhasil mendapatkan berita!', data: sample(candidates, 3) },
-    200,
-  );
+  return c.json({ message: 'Berhasil mendapatkan berita!', data: sample(candidates, 3) }, 200);
 };
 
-export const getDetailNews = async (c: Context) => {
+export const getDetailNews = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
   const news = await prisma.news.findUnique({ where: { id } });
 
@@ -70,7 +69,7 @@ export const getDetailNews = async (c: Context) => {
   return c.json({ message: 'Berhasil mendapatkan berita', data: news });
 };
 
-export const getPreviewNews = async (c: Context) => {
+export const getPreviewNews = async (c: Context<AppEnv>) => {
   const news = await prisma.news.findMany({
     take: 6,
     orderBy: { created_at: 'desc' },
@@ -79,7 +78,7 @@ export const getPreviewNews = async (c: Context) => {
   return c.json({ message: 'Berhasil mendapatkan berita', data: news });
 };
 
-export const getAllNews = async (c: Context) => {
+export const getAllNews = async (c: Context<AppEnv>) => {
   const news = await prisma.news.findMany({
     orderBy: { created_at: 'desc' },
     select: newsPreviewSelect,
@@ -87,7 +86,7 @@ export const getAllNews = async (c: Context) => {
   return c.json({ message: 'Berhasil mendapatkan berita', data: news });
 };
 
-export const deleteNews = async (c: Context) => {
+export const deleteNews = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
   const news = await prisma.news.findUnique({ where: { id } });
 
@@ -102,8 +101,11 @@ export const deleteNews = async (c: Context) => {
   return c.json({ message: 'Berita berhasil dihapus' }, 200);
 };
 
-export const editNews = async (c: Context) => {
+export const editNews = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
+  const news = await prisma.news.findUnique({ where: { id } });
+  if (!news) throw new AppError(404, 'Berita tidak ditemukan');
+
   const body = await c.req.parseBody();
   const parsed = await newsSchema.parseAsync({
     title: body['title'],
@@ -111,31 +113,13 @@ export const editNews = async (c: Context) => {
   });
   const file = getImageFile(body['image'], { label: 'File gambar berita tidak valid!' });
 
-  const news = await prisma.news.findUnique({ where: { id } });
-  if (!news) throw new AppError(404, 'Berita tidak ditemukan');
-
-  let newImageUrl: string | null = null;
-  let imageUrl = news.image;
-  if (file) {
-    newImageUrl = await uploadToStorage(file);
-    imageUrl = newImageUrl;
-  }
-
-  let updated;
-  try {
-    updated = await prisma.news.update({
+  const updated = await updateWithReplacedImage(news.image, file, (imageUrl) =>
+    prisma.news.update({
       where: { id },
       data: { title: parsed.title, content: parsed.content, image: imageUrl },
       select: newsPreviewSelect,
-    });
-  } catch (error) {
-    if (newImageUrl) await deleteFromStorage(newImageUrl);
-    throw error;
-  }
-
-  if (newImageUrl && news.image) {
-    await deleteFromStorage(news.image);
-  }
+    }),
+  );
 
   return c.json({ message: 'Berita berhasil diupdate', data: updated }, 200);
 };

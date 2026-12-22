@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { AppEnv } from '../types';
 import {
   getAllNews,
   getDetailNews,
@@ -10,7 +11,7 @@ import {
 } from '../controller/newsController';
 import { verifyToken } from '../middleware/auth';
 
-const news = new Hono();
+const news = new Hono<AppEnv>();
 
 news.get('/', getAllNews);
 news.get('/preview', getPreviewNews);

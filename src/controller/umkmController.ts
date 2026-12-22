@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import prisma from '../prisma/prisma';
-import { uploadToStorage, deleteFromStorage, cleanupUploadedFiles } from '../utils/storage';
+import { Prisma } from '../generated/prisma';
+import { uploadToStorage, cleanupUploadedFiles, deleteFromStorage } from '../utils/storage';
+import { updateWithReplacedImage } from '../utils/image';
 import { AppError } from '../middleware/errorHandler';
 import {
   umkmSchema,
@@ -11,6 +13,16 @@ import {
 } from '../schemas';
 import { getImageFile } from '../utils/form';
 import { sample } from '../utils/sample';
+import {
+  getLowestPrices,
+  serializeProduct,
+  serializeUmkmWithProducts,
+  toAdminUmkmItem,
+  toPublicUmkmListItem,
+  toUmkmPreviewItem,
+  umkmListInclude,
+} from '../utils/umkm';
+import type { AppEnv } from '../types';
 
 const parseUmkmBody = (body: Record<string, unknown>) =>
   umkmSchema.parseAsync({
@@ -45,24 +57,7 @@ const ensureCategoryExists = async (categoryId: string) => {
   if (!category) throw new AppError(400, 'Kategori tidak ditemukan!');
 };
 
-const getLowestPrices = async (umkmIds: string[]): Promise<Map<string, number | null>> => {
-  if (umkmIds.length === 0) return new Map();
-
-  const groups = await prisma.product.groupBy({
-    by: ['umkmId'],
-    where: { umkmId: { in: umkmIds } },
-    _min: { price: true },
-  });
-
-  return new Map(
-    groups.map((group) => [
-      group.umkmId,
-      group._min.price !== null ? Number(group._min.price) : null,
-    ]),
-  );
-};
-
-const createUmkmHandler = async (c: Context, status: 'pending' | 'active') => {
+const createUmkmHandler = async (c: Context<AppEnv>, status: 'pending' | 'active') => {
   const body = await c.req.parseBody();
   const parsed = await parseUmkmBody(body);
   const products = parseProductsField(body['products']);
@@ -84,10 +79,9 @@ const createUmkmHandler = async (c: Context, status: 'pending' | 'active') => {
     uploadedUrls.push(imageUrl);
 
     const productsData = [];
-    for (let i = 0; i < products.length; i++) {
-      const product = products[i];
+    for (const [index, product] of products.entries()) {
       let productImage: string | null = null;
-      const file = productFiles[i];
+      const file = productFiles[index];
       if (file) {
         productImage = await uploadToStorage(file);
         uploadedUrls.push(productImage);
@@ -114,9 +108,8 @@ const createUmkmHandler = async (c: Context, status: 'pending' | 'active') => {
 
     return c.json(
       {
-        message:
-          status === 'active' ? 'UMKM berhasil ditambahkan!' : 'UMKM berhasil didaftarkan!',
-        data: umkm,
+        message: status === 'active' ? 'UMKM berhasil ditambahkan!' : 'UMKM berhasil didaftarkan!',
+        data: serializeUmkmWithProducts(umkm),
       },
       201,
     );
@@ -126,109 +119,55 @@ const createUmkmHandler = async (c: Context, status: 'pending' | 'active') => {
   }
 };
 
-export const registerUMKM = (c: Context) => createUmkmHandler(c, 'pending');
+export const registerUMKM = (c: Context<AppEnv>) => createUmkmHandler(c, 'pending');
 
-export const createUMKMAdmin = (c: Context) => createUmkmHandler(c, 'active');
+export const createUMKMAdmin = (c: Context<AppEnv>) => createUmkmHandler(c, 'active');
 
-export const getOtherUmkm = async (c: Context) => {
-  const excludedId = c.req.param('id');
-
+const getSampledUmkm = async (limit: number, excludedId?: string) => {
   const candidates = await prisma.umkm.findMany({
-    where: { status: 'active', id: { not: excludedId } },
-    include: { category: true, _count: { select: { product: true } } },
+    where: {
+      status: 'active',
+      ...(excludedId ? { id: { not: excludedId } } : {}),
+    },
+    include: umkmListInclude,
   });
 
-  const selected = sample(candidates, 8);
+  const selected = sample(candidates, limit);
   const lowestPrices = await getLowestPrices(selected.map((umkm) => umkm.id));
+  return selected.map((umkm) => toUmkmPreviewItem(umkm, lowestPrices));
+};
 
-  const result = selected.map((umkm) => ({
-    id: umkm.id,
-    name: umkm.name,
-    address: umkm.address,
-    phone: umkm.phone,
-    description: umkm.description,
-    status: umkm.status,
-    image: umkm.image,
-    latitude: umkm.latitude,
-    longitude: umkm.longitude,
-    category: umkm.category?.name ?? '',
-    productCount: umkm._count.product,
-    lowestPrice: lowestPrices.get(umkm.id) ?? null,
-  }));
-
+export const getOtherUmkm = async (c: Context<AppEnv>) => {
+  const result = await getSampledUmkm(8, c.req.param('id'));
   return c.json({ message: 'Berhasil mendapatkan preview UMKM!', data: result }, 200);
 };
 
-export const getPreviewUmkm = async (c: Context) => {
-  const candidates = await prisma.umkm.findMany({
-    where: { status: 'active' },
-    include: { category: true, _count: { select: { product: true } } },
-  });
-
-  const selected = sample(candidates, 4);
-  const lowestPrices = await getLowestPrices(selected.map((umkm) => umkm.id));
-
-  const result = selected.map((umkm) => ({
-    id: umkm.id,
-    name: umkm.name,
-    address: umkm.address,
-    phone: umkm.phone,
-    description: umkm.description,
-    status: umkm.status,
-    image: umkm.image,
-    latitude: umkm.latitude,
-    longitude: umkm.longitude,
-    category: umkm.category?.name ?? '',
-    productCount: umkm._count.product,
-    lowestPrice: lowestPrices.get(umkm.id) ?? null,
-  }));
-
+export const getPreviewUmkm = async (c: Context<AppEnv>) => {
+  const result = await getSampledUmkm(4);
   return c.json({ message: 'Berhasil mendapatkan preview UMKM!', data: result }, 200);
 };
 
-export const getAllUmkm = async (c: Context) => {
+export const getAllUmkm = async (c: Context<AppEnv>) => {
   const umkmList = await prisma.umkm.findMany({
     where: { status: 'active' },
-    include: { category: true, _count: { select: { product: true } } },
+    include: umkmListInclude,
     orderBy: { name: 'asc' },
   });
 
   const lowestPrices = await getLowestPrices(umkmList.map((umkm) => umkm.id));
-
-  const result = umkmList.map((umkm) => ({
-    id: umkm.id,
-    name: umkm.name,
-    image: umkm.image,
-    address: umkm.address,
-    description: umkm.description,
-    productCount: umkm._count.product,
-    category: umkm.category?.name ?? '',
-    lowestPrice: lowestPrices.get(umkm.id) ?? null,
-  }));
+  const result = umkmList.map((umkm) => toPublicUmkmListItem(umkm, lowestPrices));
 
   return c.json({ message: 'Berhasil mendapatkan seluruh data UMKM!', data: result }, 200);
 };
 
-export const getAllUmkmAdmin = async (c: Context) => {
+export const getAllUmkmAdmin = async (c: Context<AppEnv>) => {
   const umkmList = await prisma.umkm.findMany({
-    include: { category: true, _count: { select: { product: true } } },
+    include: umkmListInclude,
     orderBy: { name: 'asc' },
   });
 
   const lowestPrices = await getLowestPrices(umkmList.map((umkm) => umkm.id));
-
-  const result = umkmList.map((umkm) => ({
-    id: umkm.id,
-    name: umkm.name,
-    image: umkm.image,
-    address: umkm.address,
-    description: umkm.description,
-    status: umkm.status,
-    phone: umkm.phone,
-    productCount: umkm._count.product,
-    category: umkm.category?.name ?? '',
-    lowestPrice: lowestPrices.get(umkm.id) ?? null,
-  }));
+  const result = umkmList.map((umkm) => toAdminUmkmItem(umkm, lowestPrices));
 
   return c.json(
     { message: 'Berhasil mendapatkan seluruh data UMKM untuk admin!', data: result },
@@ -236,32 +175,27 @@ export const getAllUmkmAdmin = async (c: Context) => {
   );
 };
 
-export const deleteUMKM = async (c: Context) => {
+export const deleteUMKM = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
 
   const existingUmkm = await prisma.umkm.findUnique({
     where: { id },
-    include: { product: true },
+    include: { product: { select: { image: true } } },
   });
 
   if (!existingUmkm) throw new AppError(404, 'UMKM tidak ditemukan!');
 
-  const imageUrls = [
+  await prisma.umkm.delete({ where: { id } });
+
+  await cleanupUploadedFiles([
     existingUmkm.image,
     ...existingUmkm.product.map((product) => product.image),
-  ];
-
-  await prisma.$transaction([
-    prisma.product.deleteMany({ where: { umkmId: id } }),
-    prisma.umkm.delete({ where: { id } }),
   ]);
-
-  await cleanupUploadedFiles(imageUrls);
 
   return c.json({ message: 'UMKM berhasil dihapus!' }, 200);
 };
 
-export const approveUMKM = async (c: Context) => {
+export const approveUMKM = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
 
   const existingUmkm = await prisma.umkm.findUnique({ where: { id }, select: { id: true } });
@@ -275,43 +209,61 @@ export const approveUMKM = async (c: Context) => {
   return c.json({ message: 'UMKM berhasil disetujui!', data: umkm }, 200);
 };
 
-export const getAllCategory = async (c: Context) => {
+export const getAllCategory = async (c: Context<AppEnv>) => {
   const categories = await prisma.category.findMany({ orderBy: { name: 'asc' } });
   return c.json({ message: 'Berhasil mendapatkan seluruh kategori!', data: categories }, 200);
 };
 
-export const addCategory = async (c: Context) => {
-  const body = await c.req.json();
+export const addCategory = async (c: Context<AppEnv>) => {
+  const body: unknown = await c.req.json();
   const parsed = await categorySchema.parseAsync(body);
 
-  const existingCategory = await prisma.category.findFirst({ where: { name: parsed.name } });
-  if (existingCategory) throw new AppError(400, 'Kategori dengan nama tersebut sudah ada!');
-
-  const category = await prisma.category.create({
-    data: { id: crypto.randomUUID(), name: parsed.name },
-  });
-
-  return c.json({ message: 'Kategori berhasil ditambahkan!', data: category }, 201);
+  try {
+    const category = await prisma.category.create({
+      data: { id: crypto.randomUUID(), name: parsed.name },
+    });
+    return c.json({ message: 'Kategori berhasil ditambahkan!', data: category }, 201);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw new AppError(400, 'Kategori dengan nama tersebut sudah ada!');
+    }
+    throw error;
+  }
 };
 
-export const deleteCategory = async (c: Context) => {
+export const deleteCategory = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
 
   const existingCategory = await prisma.category.findUnique({
     where: { id },
-    include: { umkm: true },
+    select: {
+      id: true,
+      name: true,
+      _count: { select: { umkm: true } },
+    },
   });
 
   if (!existingCategory) throw new AppError(404, 'Kategori tidak ditemukan!');
 
-  if (existingCategory.umkm.length > 0) {
+  if (existingCategory._count.umkm > 0) {
     throw new AppError(
       400,
-      `Kategori "${existingCategory.name}" tidak dapat dihapus karena masih digunakan oleh ${existingCategory.umkm.length} UMKM!`,
+      `Kategori "${existingCategory.name}" tidak dapat dihapus karena masih digunakan oleh ${existingCategory._count.umkm} UMKM!`,
     );
   }
 
-  await prisma.category.delete({ where: { id } });
+  try {
+    await prisma.category.delete({ where: { id } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+      throw new AppError(
+        400,
+        `Kategori "${existingCategory.name}" tidak dapat dihapus karena masih digunakan!`,
+      );
+    }
+    throw error;
+  }
+
   return c.json({ message: 'Kategori berhasil dihapus!' }, 200);
 };
 
@@ -326,20 +278,20 @@ const findUmkmDetail = async (id: string, onlyActive: boolean) => {
 
   if (!umkm) throw new AppError(404, 'UMKM tidak ditemukan');
 
-  return umkm;
+  return serializeUmkmWithProducts(umkm);
 };
 
-export const getDetailUmkm = async (c: Context) => {
+export const getDetailUmkm = async (c: Context<AppEnv>) => {
   const umkm = await findUmkmDetail(c.req.param('id'), true);
-  return c.json({ message: 'Berhasil mendapatkan produk untuk UMKM!', data: umkm }, 200);
+  return c.json({ message: 'Berhasil mendapatkan detail UMKM!', data: umkm }, 200);
 };
 
-export const getDetailUmkmAdmin = async (c: Context) => {
+export const getDetailUmkmAdmin = async (c: Context<AppEnv>) => {
   const umkm = await findUmkmDetail(c.req.param('id'), false);
   return c.json({ message: 'Berhasil mendapatkan detail UMKM!', data: umkm }, 200);
 };
 
-export const uploadProduct = async (c: Context) => {
+export const uploadProduct = async (c: Context<AppEnv>) => {
   const body = await c.req.parseBody();
   const parsed = await productSchema.parseAsync({
     umkmId: body['umkmId'],
@@ -372,56 +324,39 @@ export const uploadProduct = async (c: Context) => {
       },
     });
 
-    return c.json({ message: 'Produk berhasil diupload!', data: product }, 201);
+    return c.json({ message: 'Produk berhasil diupload!', data: serializeProduct(product) }, 201);
   } catch (error) {
     if (imageUrl) await deleteFromStorage(imageUrl);
     throw error;
   }
 };
 
-export const updateUMKM = async (c: Context) => {
+export const updateUMKM = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
-  const body = await c.req.parseBody();
-
   const existingUmkm = await prisma.umkm.findUnique({ where: { id } });
   if (!existingUmkm) throw new AppError(404, 'UMKM tidak ditemukan!');
 
+  const body = await c.req.parseBody();
   const parsed = await parseUmkmBody(body);
   const file = getImageFile(body['image'], { label: 'File gambar UMKM tidak valid!' });
   await ensureCategoryExists(parsed.categoryId);
 
-  let newImageUrl: string | null = null;
-  let imageUrl = existingUmkm.image;
-  if (file) {
-    newImageUrl = await uploadToStorage(file);
-    imageUrl = newImageUrl;
-  }
-
-  let updatedUmkm;
-  try {
-    updatedUmkm = await prisma.umkm.update({
+  const updatedUmkm = await updateWithReplacedImage(existingUmkm.image, file, (imageUrl) =>
+    prisma.umkm.update({
       where: { id },
       data: { ...parsed, image: imageUrl },
-    });
-  } catch (error) {
-    if (newImageUrl) await deleteFromStorage(newImageUrl);
-    throw error;
-  }
-
-  if (newImageUrl && existingUmkm.image) {
-    await deleteFromStorage(existingUmkm.image);
-  }
+    }),
+  );
 
   return c.json({ message: 'UMKM berhasil diperbarui!', data: updatedUmkm }, 200);
 };
 
-export const updateProduct = async (c: Context) => {
+export const updateProduct = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
-  const body = await c.req.parseBody();
-
   const existingProduct = await prisma.product.findUnique({ where: { id } });
   if (!existingProduct) throw new AppError(404, 'Produk tidak ditemukan!');
 
+  const body = await c.req.parseBody();
   const parsed = await updateProductSchema.parseAsync({
     name: body['name'],
     description: body['description'],
@@ -429,16 +364,8 @@ export const updateProduct = async (c: Context) => {
   });
   const file = getImageFile(body['image'], { label: 'File gambar produk tidak valid!' });
 
-  let newImageUrl: string | null = null;
-  let imageUrl = existingProduct.image;
-  if (file) {
-    newImageUrl = await uploadToStorage(file);
-    imageUrl = newImageUrl;
-  }
-
-  let updatedProduct;
-  try {
-    updatedProduct = await prisma.product.update({
+  const updatedProduct = await updateWithReplacedImage(existingProduct.image, file, (imageUrl) =>
+    prisma.product.update({
       where: { id },
       data: {
         name: parsed.name,
@@ -446,20 +373,16 @@ export const updateProduct = async (c: Context) => {
         price: parsed.price,
         image: imageUrl,
       },
-    });
-  } catch (error) {
-    if (newImageUrl) await deleteFromStorage(newImageUrl);
-    throw error;
-  }
+    }),
+  );
 
-  if (newImageUrl && existingProduct.image) {
-    await deleteFromStorage(existingProduct.image);
-  }
-
-  return c.json({ message: 'Produk berhasil diperbarui!', data: updatedProduct }, 200);
+  return c.json(
+    { message: 'Produk berhasil diperbarui!', data: serializeProduct(updatedProduct) },
+    200,
+  );
 };
 
-export const deleteProduct = async (c: Context) => {
+export const deleteProduct = async (c: Context<AppEnv>) => {
   const id = c.req.param('id');
 
   const existingProduct = await prisma.product.findUnique({ where: { id } });

@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
+import type { AppEnv } from '../types';
 import { login, getUserInfo, updateUser } from '../controller/userController';
 import { verifyToken } from '../middleware/auth';
 import { createRateLimiter } from '../middleware/rateLimiter';
 
-const userRouter = new Hono();
+const userRouter = new Hono<AppEnv>();
 
 const loginLimiter = createRateLimiter({
   maxRequests: 10,

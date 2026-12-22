@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sanitizeNewsContent } from '../utils/sanitize';
 
 const priceSchema = z
   .string({ error: 'Harga wajib diisi' })
@@ -47,7 +48,11 @@ const optionalDescription = z
   .transform((value) => (value === undefined ? undefined : value === '' ? null : value));
 
 export const loginSchema = z.object({
-  username: z.string().trim().min(1, 'Username wajib diisi').max(50, 'Username maksimal 50 karakter'),
+  username: z
+    .string()
+    .trim()
+    .min(1, 'Username wajib diisi')
+    .max(50, 'Username maksimal 50 karakter'),
   password: z.string().min(5, 'Password minimal 5 karakter').max(200, 'Password terlalu panjang'),
 });
 
@@ -75,15 +80,25 @@ export const newsSchema = z.object({
     .string()
     .trim()
     .min(1, 'Konten wajib diisi')
-    .max(20_000, 'Konten maksimal 20.000 karakter'),
+    .max(20_000, 'Konten maksimal 20.000 karakter')
+    .transform(sanitizeNewsContent)
+    .refine((value) => value.trim().length > 0, 'Konten wajib diisi'),
 });
 
 export const categorySchema = z.object({
-  name: z.string().trim().min(1, 'Nama kategori tidak boleh kosong').max(100, 'Nama kategori maksimal 100 karakter'),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Nama kategori tidak boleh kosong')
+    .max(100, 'Nama kategori maksimal 100 karakter'),
 });
 
 export const umkmSchema = z.object({
-  name: z.string().trim().min(1, 'Nama UMKM wajib diisi').max(100, 'Nama UMKM maksimal 100 karakter'),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Nama UMKM wajib diisi')
+    .max(100, 'Nama UMKM maksimal 100 karakter'),
   address: z.string().trim().min(1, 'Alamat wajib diisi').max(191, 'Alamat maksimal 191 karakter'),
   phone: z
     .string()
@@ -103,19 +118,25 @@ export const umkmSchema = z.object({
 
 export const productSchema = z.object({
   umkmId: z.string().trim().min(1, 'umkmId wajib diisi').max(36, 'umkmId tidak valid'),
-  name: z.string().trim().min(1, 'Nama produk wajib diisi').max(100, 'Nama produk maksimal 100 karakter'),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Nama produk wajib diisi')
+    .max(100, 'Nama produk maksimal 100 karakter'),
   description: optionalDescription,
   price: priceSchema,
 });
 
 export const productInputSchema = z.object({
-  name: z.string().trim().min(1, 'Nama produk wajib diisi').max(100, 'Nama produk maksimal 100 karakter'),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Nama produk wajib diisi')
+    .max(100, 'Nama produk maksimal 100 karakter'),
   description: optionalDescription,
   price: priceSchema,
 });
 
 export const updateProductSchema = productInputSchema;
 
-export const productListSchema = z
-  .array(productInputSchema)
-  .max(20, 'Maksimal 20 produk per UMKM');
+export const productListSchema = z.array(productInputSchema).max(20, 'Maksimal 20 produk per UMKM');

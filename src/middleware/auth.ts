@@ -1,39 +1,41 @@
-import type { Context, Next } from 'hono';
+import type { MiddlewareHandler } from 'hono';
 import { verify } from 'hono/jwt';
-import prisma from '../prisma/prisma';
 import { z } from 'zod';
+import prisma from '../prisma/prisma';
 import { env } from '../utils/env';
+import type { AppEnv } from '../types';
+import { AppError } from './errorHandler';
 
 const jwtPayloadSchema = z.object({
   id: z.string().min(1),
   role: z.string().optional(),
 });
 
-export const verifyToken = (admin = false) => {
-  return async (ctx: Context, next: Next) => {
+const BEARER_TOKEN_PATTERN = /^Bearer\s+(.+)$/i;
+
+export const verifyToken = (adminOnly = false): MiddlewareHandler<AppEnv> => {
+  return async (ctx, next) => {
     const authorization = ctx.req.header('authorization');
-    const token = authorization?.startsWith('Bearer ')
-      ? authorization.slice(7).trim()
-      : undefined;
+    const token = authorization?.match(BEARER_TOKEN_PATTERN)?.[1]?.trim();
 
     if (!token) {
-      return ctx.json({ message: 'Token tidak valid!' }, 401);
+      throw new AppError(401, 'Token tidak valid!');
     }
 
     let payload: unknown;
     try {
       payload = await verify(token, env.SECRET_KEY, 'HS256');
     } catch {
-      return ctx.json({ message: 'Token tidak valid atau sudah kedaluwarsa!' }, 401);
+      throw new AppError(401, 'Token tidak valid atau sudah kedaluwarsa!');
     }
 
     const parsed = jwtPayloadSchema.safeParse(payload);
     if (!parsed.success) {
-      return ctx.json({ message: 'Token tidak valid!' }, 401);
+      throw new AppError(401, 'Token tidak valid!');
     }
 
-    if (admin && parsed.data.role !== 'admin') {
-      return ctx.json({ message: 'Akses ditolak!' }, 403);
+    if (adminOnly && parsed.data.role !== 'admin') {
+      throw new AppError(403, 'Akses ditolak!');
     }
 
     const user = await prisma.user.findUnique({
@@ -41,7 +43,7 @@ export const verifyToken = (admin = false) => {
     });
 
     if (!user) {
-      return ctx.json({ message: 'Token tidak valid!' }, 401);
+      throw new AppError(401, 'Token tidak valid!');
     }
 
     ctx.set('user', user);

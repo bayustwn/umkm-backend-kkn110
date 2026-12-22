@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { AppEnv } from '../types';
 import {
   getPreviewUmkm,
   getAllUmkm,
@@ -21,7 +22,7 @@ import {
 import { verifyToken } from '../middleware/auth';
 import { createRateLimiter } from '../middleware/rateLimiter';
 
-const umkmRouter = new Hono();
+const umkmRouter = new Hono<AppEnv>();
 
 const registerLimiter = createRateLimiter({
   maxRequests: 10,

@@ -1,7 +1,9 @@
 import type { Context } from 'hono';
 import prisma from '../prisma/prisma';
+import { getLowestPrices } from '../utils/umkm';
+import type { AppEnv } from '../types';
 
-export const getDashboard = async (c: Context) => {
+export const getDashboard = async (c: Context<AppEnv>) => {
   const [news, newsCount, umkmRaw, umkmCount] = await Promise.all([
     prisma.news.findMany({ take: 4, orderBy: { created_at: 'desc' } }),
     prisma.news.count(),
@@ -23,21 +25,7 @@ export const getDashboard = async (c: Context) => {
     prisma.umkm.count({ where: { status: 'active' } }),
   ]);
 
-  const priceGroups = umkmRaw.length
-    ? await prisma.product.groupBy({
-        by: ['umkmId'],
-        where: { umkmId: { in: umkmRaw.map((u) => u.id) } },
-        _min: { price: true },
-      })
-    : [];
-
-  const lowestPrices = new Map(
-    priceGroups.map((group) => [
-      group.umkmId,
-      group._min.price !== null ? Number(group._min.price) : null,
-    ]),
-  );
-
+  const lowestPrices = await getLowestPrices(umkmRaw.map((umkm) => umkm.id));
   const umkmWithPrice = umkmRaw.map((umkm) => ({
     ...umkm,
     lowestPrice: lowestPrices.get(umkm.id) ?? null,

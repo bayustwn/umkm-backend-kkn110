@@ -82,7 +82,8 @@ export async function uploadToStorage(file: File): Promise<string> {
   });
 
   if (error) {
-    throw new AppError(500, `Upload gambar gagal: ${error.message}`);
+    console.error(`Upload gambar ke storage gagal: ${error.message}`);
+    throw new AppError(500, 'Gagal mengunggah gambar. Silakan coba lagi.');
   }
 
   const { data } = supabase.storage.from(bucket).getPublicUrl(fileName);

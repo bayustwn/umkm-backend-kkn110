@@ -15,7 +15,7 @@ export interface SeedUmkm {
   address: string;
   phone: string;
   description: string;
-  status: string;
+  status: 'active' | 'pending';
   image: string;
   latitude: number;
   longitude: number;
@@ -2539,11 +2539,25 @@ export interface SeedValidationResult {
 
 export function validateSeedData(): SeedValidationResult {
   const errors: string[] = [];
+  const categoryIds = new Set<string>();
+  const categoryNames = new Set<string>();
   const umkmIds = new Set<string>();
   const productIds = new Set<string>();
   let productCount = 0;
   let maxUmkmDescription = 0;
   let maxProductDescription = 0;
+
+  for (const category of SEED_CATEGORIES) {
+    if (categoryIds.has(category.id)) errors.push(`ID kategori duplikat: ${category.id}`);
+    categoryIds.add(category.id);
+    if (categoryNames.has(category.name.toLowerCase())) {
+      errors.push(`Nama kategori duplikat: ${category.name}`);
+    }
+    categoryNames.add(category.name.toLowerCase());
+    if (category.name.length < 1 || category.name.length > 100) {
+      errors.push(`${category.id}: nama kategori ${category.name.length} karakter`);
+    }
+  }
 
   for (const umkm of SEED_UMKM) {
     if (umkmIds.has(umkm.id)) errors.push(`ID UMKM duplikat: ${umkm.id}`);
@@ -2551,9 +2565,20 @@ export function validateSeedData(): SeedValidationResult {
     maxUmkmDescription = Math.max(maxUmkmDescription, umkm.description.length);
     if (umkm.name.length < 3 || umkm.name.length > 100)
       errors.push(`${umkm.id}: nama UMKM ${umkm.name.length} karakter`);
+    if (umkm.address.length < 1 || umkm.address.length > 191)
+      errors.push(`${umkm.id}: alamat UMKM ${umkm.address.length} karakter`);
     if (umkm.description.length < 1 || umkm.description.length > 191)
       errors.push(`${umkm.id}: deskripsi UMKM ${umkm.description.length} karakter (maks 191)`);
-    if (!/^[0-9+\-\s]+$/.test(umkm.phone)) errors.push(`${umkm.id}: nomor telepon tidak valid`);
+    if (umkm.phone.length < 8 || umkm.phone.length > 20 || !/^[0-9+\-\s]+$/.test(umkm.phone))
+      errors.push(`${umkm.id}: nomor telepon tidak valid`);
+    if (umkm.status !== 'active' && umkm.status !== 'pending')
+      errors.push(`${umkm.id}: status UMKM tidak valid`);
+    if (!categoryIds.has(umkm.categoryId))
+      errors.push(`${umkm.id}: kategori ${umkm.categoryId} tidak ditemukan`);
+    if (!Number.isFinite(umkm.latitude) || umkm.latitude < -90 || umkm.latitude > 90)
+      errors.push(`${umkm.id}: latitude tidak valid`);
+    if (!Number.isFinite(umkm.longitude) || umkm.longitude < -180 || umkm.longitude > 180)
+      errors.push(`${umkm.id}: longitude tidak valid`);
     if (!umkm.image.startsWith('https://')) errors.push(`${umkm.id}: gambar UMKM tidak valid`);
     if (umkm.products.length === 0) errors.push(`${umkm.id}: belum memiliki produk`);
 

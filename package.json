@@ -1,16 +1,29 @@
 {
   "name": "umkm-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend API untuk website UMKM Manukan Wetan",
   "type": "module",
+  "engines": {
+    "bun": ">=1.3.0"
+  },
   "scripts": {
     "dev": "bun run --hot src/index.ts",
     "start": "bun run src/index.ts",
     "build": "prisma generate",
     "prisma:generate": "prisma generate",
     "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
     "seed": "bun run prisma/seed.ts",
     "seed:check": "SEED_DRY_RUN=1 bun run prisma/seed.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run lint && bun test"
   },
   "dependencies": {
     "@prisma/client": "^6.12.0",
@@ -18,11 +31,13 @@
     "bcrypt-ts": "^7.1.0",
     "hono": "^4.8.5",
     "prisma": "^6.12.0",
+    "sanitize-html": "^2.19.0",
     "zod": "^4.0.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/bun": "latest",
+    "@types/sanitize-html": "^2.16.2",
     "eslint": "^10.0.3",
     "prettier": "^3.8.1",
     "typescript": "^5.9.3",

@@ -1,4 +1,4 @@
-import { PrismaClient } from '../src/generated/prisma';
+import { createPrismaClient } from '../src/prisma/client';
 import { SEED_CATEGORIES, SEED_UMKM, validateSeedData } from './seed-data';
 
 const dryRun = Bun.env.SEED_DRY_RUN === '1' || Bun.env.SEED_DRY_RUN === 'true';
@@ -17,7 +17,7 @@ function printSummary(): void {
 }
 
 async function seed(): Promise<void> {
-  const prisma = new PrismaClient();
+  const prisma = createPrismaClient();
 
   try {
     const existingUmkm = await prisma.umkm.findMany({ select: { id: true } });
